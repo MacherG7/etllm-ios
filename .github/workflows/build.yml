@@ -1,0 +1,98 @@
+name: IPA bauen
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Auch ohne Upstream-Änderung bauen"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [".github/workflows/build.yml", "scripts/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.c.outputs.build }}
+      app_sha: ${{ steps.c.outputs.app_sha }}
+      branch: ${{ steps.c.outputs.branch }}
+      fingerprint: ${{ steps.c.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          app_sha=$(gh api "repos/meta-pytorch/executorch-examples/commits?path=llm/apple&per_page=1" --jq '.[0].sha')
+          refs=$(git ls-remote --heads https://github.com/pytorch/executorch 'refs/heads/swiftpm-*')
+          # Nur stabile Release-Branches (swiftpm-X.Y.Z), keine Nightlies
+          branch=$(echo "$refs" | sed 's#.*refs/heads/##' | grep -E '^swiftpm-[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          branch_sha=$(echo "$refs" | awk -v r="refs/heads/$branch" '$2==r{print $1}')
+          own=$(cat .github/workflows/build.yml scripts/* | sha256sum | cut -c1-16)
+          fp=$(echo "$app_sha $branch $branch_sha $own" | sha256sum | cut -c1-16)
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+          build=true
+          if [ "$FORCE" != "true" ] && grep -q "fingerprint: $fp" <<<"$last"; then build=false; fi
+          {
+            echo "build=$build"
+            echo "app_sha=$app_sha"
+            echo "branch=$branch"
+            echo "fingerprint=$fp"
+          } >> "$GITHUB_OUTPUT"
+          echo "App $app_sha, ExecuTorch $branch, bauen: $build" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APP_SHA: ${{ needs.check.outputs.app_sha }}
+      BRANCH: ${{ needs.check.outputs.branch }}
+      FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upstream holen
+        run: |
+          git init -q upstream
+          git -C upstream fetch -q --depth 1 https://github.com/meta-pytorch/executorch-examples "$APP_SHA"
+          git -C upstream checkout -q FETCH_HEAD
+
+      - name: App bauen
+        run: scripts/build.sh upstream/llm/apple "$BRANCH" "1.0.${GITHUB_RUN_NUMBER}" "$GITHUB_RUN_NUMBER"
+
+      - name: GitHub-Release (privat)
+        run: |
+          source dist/build.env
+          gh release create "v$VERSION" dist/etLLM.ipa \
+            --title "etLLM $VERSION" \
+            --notes "ExecuTorch: $USED_BRANCH
+          App-Commit: $APP_SHA
+          fingerprint: $FINGERPRINT"
+
+      - name: In die Source veröffentlichen
+        env:
+          PUBLISH_URL: ${{ secrets.PUBLISH_URL }}
+          PUBLISH_PATH: ${{ secrets.PUBLISH_PATH }}
+          PUBLISH_KEY: ${{ secrets.PUBLISH_KEY }}
+        run: |
+          if [ -z "$PUBLISH_KEY" ]; then
+            echo "::warning::Keine Publish-Secrets gesetzt, Source wird nicht aktualisiert."
+            exit 0
+          fi
+          python3 scripts/publish.py dist

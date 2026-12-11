@@ -9,6 +9,7 @@ out="$PWD/dist"
 mkdir -p "$out"
 project="$src/etLLM.xcodeproj/project.pbxproj"
 cp "$project" "$out/project.pbxproj.orig"
+python3 "$(dirname "$0")/patch.py" "$src/Application/ContentView.swift"
 pinned=$(sed -nE 's/.*branch = "(swiftpm-[^"]+)";.*/\1/p' "$project" | head -1)
 
 compile() {

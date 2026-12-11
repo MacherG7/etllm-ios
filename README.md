@@ -1,6 +1,13 @@
-# etLLM für iPhone (privat)
+# etLLM für iPhone (inoffizieller Build)
 
 Baut die ExecuTorch-App `etLLM` ([Unsloth-Anleitung](https://unsloth.ai/docs/basics/inference-and-deployment/deploy-llms-phone#ios-deployment)) als IPA.
+
+## Source URL für StikStore / SideStore / AltStore
+
+    https://github.com/MacherG7/etllm-ios/releases/latest/download/source.json
+
+IPA der ExecuTorch-Demo-App aus [meta-pytorch/executorch-examples](https://github.com/meta-pytorch/executorch-examples)
+(BSD-Lizenz, liegt jedem Release bei). Kein offizielles Release von Meta oder PyTorch.
 
 ## Automatik
 

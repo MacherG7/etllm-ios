@@ -76,23 +76,16 @@ jobs:
       - name: App bauen
         run: scripts/build.sh upstream/llm/apple "$BRANCH" "1.0.${GITHUB_RUN_NUMBER}" "$GITHUB_RUN_NUMBER"
 
-      - name: GitHub-Release (privat)
+      - name: Release mit Source veröffentlichen
         run: |
+          set -euo pipefail
           source dist/build.env
-          gh release create "v$VERSION" dist/etLLM.ipa \
+          python3 scripts/publish.py dist
+          cp upstream/LICENSE dist/LICENSE
+          # Alle Dateien in einem Aufruf: Das Release wird erst sichtbar, wenn alles hochgeladen ist
+          gh release create "v$VERSION" dist/etLLM.ipa dist/source.json dist/icon.png dist/LICENSE \
+            --latest \
             --title "etLLM $VERSION" \
             --notes "ExecuTorch: $USED_BRANCH
           App-Commit: $APP_SHA
           fingerprint: $FINGERPRINT"
-
-      - name: In die Source veröffentlichen
-        env:
-          PUBLISH_URL: ${{ secrets.PUBLISH_URL }}
-          PUBLISH_PATH: ${{ secrets.PUBLISH_PATH }}
-          PUBLISH_KEY: ${{ secrets.PUBLISH_KEY }}
-        run: |
-          if [ -z "$PUBLISH_KEY" ]; then
-            echo "::warning::Keine Publish-Secrets gesetzt, Source wird nicht aktualisiert."
-            exit 0
-          fi
-          python3 scripts/publish.py dist

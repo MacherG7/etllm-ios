@@ -1,36 +1,13 @@
 #!/usr/bin/env python3
-"""Lädt IPA, Icon und source.json in den privaten Download-Worker."""
+"""Erzeugt dist/source.json; sie wird zusammen mit IPA und Icon ans Release gehängt."""
 import datetime
 import json
 import os
 import plistlib
 import sys
-import time
-import urllib.request
-
-CHUNK = 20 * 1024 * 1024  # KV-Limit sind 25 MiB pro Wert
 
 dist = sys.argv[1]
-base = os.environ["PUBLISH_URL"].rstrip("/")
-public = f"{base}/{os.environ['PUBLISH_PATH']}"
-key = os.environ["PUBLISH_KEY"]
-
-
-def call(method, path, data=None):
-    req = urllib.request.Request(
-        f"{base}{path}",
-        data=data,
-        method=method,
-        headers={"Authorization": f"Bearer {key}", "User-Agent": "ipa-publisher"},
-    )
-    for attempt in range(4):
-        try:
-            with urllib.request.urlopen(req, timeout=300) as res:
-                return res.read()
-        except OSError:
-            if attempt == 3:
-                raise
-            time.sleep(5 * (attempt + 1))
+repo = os.environ["GITHUB_REPOSITORY"]
 
 
 def read(name):
@@ -43,23 +20,16 @@ entitlements = plistlib.loads(read("App.entitlements"))
 env = dict(line.split("=", 1) for line in read("build.env").decode().split())
 version = info["CFBundleShortVersionString"]
 ipa = read("etLLM.ipa")
-
-parts = []
-for i in range(0, len(ipa), CHUNK):
-    name = f"ipa-{version}-{i // CHUNK}"
-    call("PUT", f"/upload/{name}", ipa[i : i + CHUNK])
-    parts.append(name)
-call("PUT", f"/upload/ipa-{version}", json.dumps({"parts": parts, "size": len(ipa)}).encode())
-call("PUT", "/upload/icon", read("icon.png"))
+public = f"https://github.com/{repo}/releases/download/v{version}"
 
 source = {
-    "name": "Meine etLLM Source",
+    "name": "etLLM (inoffizieller Build)",
     "identifier": "de.macherg7.etllm.source",
     "apps": [
         {
             "name": "etLLM",
             "bundleIdentifier": info["CFBundleIdentifier"],
-            "developerName": "PyTorch / ExecuTorch (eigener Build)",
+            "developerName": "Inoffizieller Build der ExecuTorch-Demo",
             "subtitle": "LLMs lokal auf dem iPhone",
             "localizedDescription": "Demo-App von ExecuTorch. Modell (.pte) und tokenizer.json über die Dateien-App in den Ordner etLLM legen.",
             "iconURL": f"{public}/icon.png",
@@ -69,7 +39,7 @@ source = {
                     "buildVersion": info["CFBundleVersion"],
                     "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "localizedDescription": f"ExecuTorch {env['USED_BRANCH']}",
-                    "downloadURL": f"{public}/etLLM-{version}.ipa",
+                    "downloadURL": f"{public}/etLLM.ipa",
                     "size": len(ipa),
                     "minOSVersion": info.get("MinimumOSVersion", "17.0"),
                 }
@@ -82,6 +52,6 @@ source = {
     ],
     "news": [],
 }
-call("PUT", "/upload/source", json.dumps(source, ensure_ascii=False, indent=2).encode())
-call("POST", "/prune", json.dumps({"keep": 2}).encode())
-print(f"Veröffentlicht: etLLM {version}")
+with open(os.path.join(dist, "source.json"), "w", encoding="utf-8") as f:
+    json.dump(source, f, ensure_ascii=False, indent=2)
+print(f"Vorbereitet: etLLM {version}")

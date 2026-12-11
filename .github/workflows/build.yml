@@ -25,13 +25,16 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     outputs:
       build: ${{ steps.c.outputs.build }}
       app_sha: ${{ steps.c.outputs.app_sha }}
       branch: ${{ steps.c.outputs.branch }}
       fingerprint: ${{ steps.c.outputs.fingerprint }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: c
         env:
           FORCE: ${{ inputs.force }}
@@ -55,6 +58,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "App $app_sha, ExecuTorch $branch, bauen: $build" >> "$GITHUB_STEP_SUMMARY"
 
+      # GitHub pausiert Zeitpläne in öffentlichen Repos nach 60 Tagen ohne Aktivität
+      - name: Zeitplan aktiv halten
+        if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/enable"
+
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
@@ -65,7 +73,7 @@ jobs:
       BRANCH: ${{ needs.check.outputs.branch }}
       FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Upstream holen
         run: |
